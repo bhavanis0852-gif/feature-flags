@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Feature flags for a small team</title>
+<meta name="claude:search" content="An interactive design for a simple feature flag system for a small team. It shows the architecture, lets you tweak a flag's kill switch, allow list and percentage rollout and see which of 60 sample users get the feature, and includes a launch and cleanup checklist. Similar to a feature toggle or progressive rollout guide.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚦</text></svg>">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#F5F6F8;--surf:#fff;--ink:#17202B;--mute:#5B6676;--line:#D9DEE5;--on:#0E7C7B;--on-bg:#D7F0EE;--off:#C5CBD4;--warn:#B4540A;color-scheme:light;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10161D;--surf:#18212B;--ink:#E8EDF3;--mute:#9AA6B5;--line:#2C3947;--on:#47C4C0;--on-bg:#12403F;--off:#3A4756;--warn:#F0A25C;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10161D;--surf:#18212B;--ink:#E8EDF3;--mute:#9AA6B5;--line:#2C3947;--on:#47C4C0;--on-bg:#12403F;--off:#3A4756;--warn:#F0A25C;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Bricolage Grotesque",system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:960px;margin:0 auto;padding:28px 18px 60px}
+h1{font-size:clamp(2rem,6vw,3.2rem);line-height:1.05;margin:0 0 10px;font-weight:800;letter-spacing:-.02em}
+h2{font-size:1.35rem;margin:44px 0 6px;font-weight:600}
+p{margin:0 0 12px;max-width:68ch}.lede{color:var(--mute);font-size:1.1rem}
+.panel{background:var(--surf);border:1px solid var(--line);border-radius:10px;padding:18px}
+.grid{display:grid;grid-template-columns:1fr 1.2fr;gap:16px}
+@media(max-width:760px){.grid{grid-template-columns:1fr}}
+label{display:block;font-weight:600;margin:14px 0 4px;font-size:.95rem}label:first-child{margin-top:0}
+input[type=text]{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+input[type=range]{width:100%;accent-color:var(--on)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.sw{appearance:none;width:46px;height:26px;border-radius:13px;background:var(--off);position:relative;cursor:pointer;border:0;transition:background .15s}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s}
+.sw:checked{background:var(--on)}.sw:checked::after{transform:translateX(20px)}
+:focus-visible{outline:3px solid var(--on);outline-offset:2px}
+.dots{display:grid;grid-template-columns:repeat(10,1fr);gap:7px;margin:12px 0}
+.dot{aspect-ratio:1;border-radius:50%;background:var(--off);display:grid;place-items:center;font-size:.62rem;color:var(--surf);transition:background .15s}
+.dot.on{background:var(--on)}.dot.vip{box-shadow:0 0 0 3px var(--on-bg),0 0 0 4.5px var(--on)}
+.stat{font-size:1.15rem}.stat b{font-size:1.9rem;font-weight:800}
+.why{min-height:3.2em;color:var(--mute);font-size:.92rem}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;font:.82rem/1.5 ui-monospace,Menlo,Consolas,monospace;margin:0}
+.scroll{overflow-x:auto}
+svg text{font-family:inherit}
+ol.order{padding-left:20px;margin:8px 0}ol.order li{margin:4px 0}
+.chk{list-style:none;padding:0;margin:0}.chk li{display:flex;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+.chk li:last-child{border:0}.chk input{margin-top:5px;accent-color:var(--on)}.chk small{color:var(--mute);display:block}
+.chk input:checked+span{text-decoration:line-through;color:var(--mute)}
+.note{border-left:4px solid var(--warn);padding:4px 12px;margin:14px 0;color:var(--mute)}
+</style>
+</head>
+<body>
+<main>
+<h1>Feature flags, the small-team way</h1>
+<p class="lede">One JSON file, one tiny function, no vendor. Ship code dark, turn it on for a few people, then everyone, then delete the flag.</p>
+
+<h2>How it fits together</h2>
+<p>Keep flag config in a single store you already run (a table, a JSON file in your repo, or a config service). Your app reads it into memory every 30 seconds, so a flag check costs nothing and never blocks a request.</p>
+<div class="panel scroll">
+<svg viewBox="0 0 760 190" width="100%" style="min-width:560px" role="img" aria-label="Admin edits flag store; app SDK polls store and caches in memory; code calls isEnabled">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--mute)"/></marker></defs>
+<g fill="var(--surf)" stroke="var(--line)" stroke-width="1.5">
+<rect x="10" y="60" width="150" height="70" rx="8"/><rect x="230" y="60" width="150" height="70" rx="8"/>
+<rect x="450" y="20" width="300" height="150" rx="8" stroke-dasharray="5 4"/></g>
+<rect x="470" y="46" width="130" height="46" rx="6" fill="var(--on-bg)" stroke="var(--on)"/>
+<rect x="610" y="46" width="124" height="46" rx="6" fill="var(--on-bg)" stroke="var(--on)"/>
+<rect x="470" y="108" width="264" height="44" rx="6" fill="var(--on-bg)" stroke="var(--on)"/>
+<g fill="var(--ink)" font-size="14" text-anchor="middle">
+<text x="85" y="92" font-weight="600">You or a teammate</text><text x="85" y="112" fill="var(--mute)" font-size="12">edits a flag</text>
+<text x="305" y="92" font-weight="600">Flag store</text><text x="305" y="112" fill="var(--mute)" font-size="12">flags.json / DB table</text>
+<text x="600" y="14" font-weight="600" fill="var(--mute)" font-size="12">Your app</text>
+<text x="535" y="73">Memory cache</text><text x="672" y="73">isEnabled()</text>
+<text x="602" y="134" font-size="12" fill="var(--mute)">your feature code, checked per user</text></g>
+<g stroke="var(--mute)" stroke-width="1.5" marker-end="url(#a)" fill="none">
+<path d="M160 95H228"/><path d="M450 69H382" /><path d="M600 69H608"/></g>
+<text x="415" y="58" font-size="11" fill="var(--mute)" text-anchor="middle">polls 30s</text>
+</svg>
+</div>
+
+<h2>Try a flag</h2>
+<p>Change the rules and watch which of 60 sample users get the feature. The same user always lands in the same bucket, so a 20% rollout never flickers.</p>
+<div class="grid">
+<div class="panel">
+<label for="key">Flag name</label>
+<input id="key" type="text" value="new-checkout" autocomplete="off" spellcheck="false">
+<div class="row" style="margin-top:14px"><label for="en" style="margin:0">Flag is enabled <small style="color:var(--mute);font-weight:400">(off = kill switch)</small></label><input id="en" class="sw" type="checkbox" checked></div>
+<label for="pct">Rollout: <span id="pv">25</span>% of users</label>
+<input id="pct" type="range" min="0" max="100" value="25">
+<label for="al">Always on for (comma-separated user ids)</label>
+<input id="al" type="text" value="u3, u7" autocomplete="off" spellcheck="false">
+<p class="note" style="margin-top:16px;font-size:.9rem">Ids u1 to u60 are the sample users. Ringed dots are on the allow list.</p>
+</div>
+<div class="panel">
+<div class="stat"><b id="cnt">0</b> of 60 users see this flag on</div>
+<div class="dots" id="dots" role="list" aria-label="Sample users"></div>
+<div class="why" id="why">Hover or focus a user to see why they got the result.</div>
+<div class="row" style="gap:8px;margin-top:8px"><button id="th" style="font:inherit;padding:6px 12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:6px;cursor:pointer">Toggle light and dark</button></div>
+</div>
+</div>
+
+<h2>The config and the whole evaluator</h2>
+<p>This is the entire system. It updates as you change the controls above.</p>
+<div class="grid" style="grid-template-columns:1fr 1fr">
+<pre id="cfg"></pre>
+<pre>function isEnabled(flag, userId) {
+  if (!flag.enabled) return false;      // 1. kill switch
+  if (flag.allow.includes(userId))
+    return true;                        // 2. allow list
+  const bucket = hash(flag.key + userId) % 100;
+  return bucket &lt; flag.rollout;         // 3. percentage
+}</pre>
+</div>
+<ol class="order"><li>The kill switch beats everything, so one edit turns a bad launch off for all users.</li><li>The allow list is for your team and early testers.</li><li>Hashing the flag name with the user id gives each flag its own stable split.</li></ol>
+
+<h2>Decisions to make now</h2>
+<div class="panel">
+<p><b>Build or buy.</b> At your size, build the JSON version above. Move to a hosted tool (LaunchDarkly, Unleash, GrowthBook, PostHog) when you need a non-engineer UI, audit logs, or experiments.</p>
+<p><b>Start with boolean flags only.</b> Add string or number variants later if a real need shows up.</p>
+<p><b>Evaluate on the server</b> where you can. If a flag gates something in the browser, assume users can see its value.</p>
+<p><b>Always pass a safe default.</b> If the store is down, the code should fall back to the old behavior.</p>
+</div>
+
+<h2>Flag lifecycle checklist</h2>
+<p>Most flag pain comes from flags nobody removes. Tick items off as you go.</p>
+<div class="panel"><ul class="chk" id="chk"></ul></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function hash(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return (h>>>0)}
+function evalFlag(f,u){
+  if(!f.enabled)return{on:false,why:"Kill switch is off, so nobody gets the flag."};
+  if(f.allow.includes(u))return{on:true,why:"On the allow list, so always on."};
+  const b=hash(f.key+u)%100;
+  return b<f.rollout?{on:true,why:"Bucket "+b+" is below the "+f.rollout+"% rollout, so on."}:{on:false,why:"Bucket "+b+" is at or above the "+f.rollout+"% rollout, so off."};
+}
+const dots=$("dots");let res=[];
+for(let i=1;i<=60;i++){const d=document.createElement("div");d.className="dot";d.tabIndex=0;d.setAttribute("role","listitem");d.textContent=i;
+  const show=()=>{$("why").textContent="u"+i+": "+res[i-1].why};d.onmouseenter=show;d.onfocus=show;dots.appendChild(d)}
+function update(){
+  const f={key:($("key").value.trim()||"my-flag").replace(/\s+/g,"-"),enabled:$("en").checked,rollout:+$("pct").value,allow:$("al").value.split(",").map(s=>s.trim()).filter(Boolean)};
+  $("pv").textContent=f.rollout;
+  let n=0;res=[];
+  [...dots.children].forEach((d,i)=>{const u="u"+(i+1),r=evalFlag(f,u);res.push(r);if(r.on)n++;
+    d.classList.toggle("on",r.on);d.classList.toggle("vip",f.allow.includes(u));d.setAttribute("aria-label",u+(r.on?" on":" off"))});
+  $("cnt").textContent=n;
+  $("cfg").textContent=JSON.stringify({[f.key]:{enabled:f.enabled,rollout:f.rollout,allow:f.allow,owner:"you@team.com",expires:"2027-01-31"}},null,2);
+}
+["key","en","pct","al"].forEach(id=>$(id).addEventListener("input",update));
+$("th").onclick=()=>{const r=document.documentElement,dark=getComputedStyle(r).colorScheme.includes("dark");r.dataset.theme=dark?"light":"dark"};
+const items=[["Name it clearly","Use a noun phrase like new-checkout, not flag1. Note the owner."],["Set an expiry date","Put a removal date in the config when you create the flag."],["Ship it off","Merge the code with the flag disabled and check nothing changed."],["Turn on for the team","Add your own ids to the allow list and test in production."],["Roll out in steps","Try 5%, 25%, 50%, 100%, watching errors between each step."],["Know your kill switch","Make sure anyone on call can turn it off in under a minute."],["Remove the flag","At 100% for a week, delete the check, the config entry and the old code path."]];
+$("chk").innerHTML=items.map((x,i)=>`<li><input type="checkbox" id="c${i}"><span><label for="c${i}" style="margin:0;display:inline">${x[0]}</label><small>${x[1]}</small></span></li>`).join("");
+update();
+</script>
+</body>
+</html>
